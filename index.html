@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,nosnippet,noarchive,noimageindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://gist.githubusercontent.com; img-src data: blob:; font-src data:; frame-src 'self' blob:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>連結閱讀器</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#f8f7f5;color:#302542;font:16px/1.7 "Segoe UI","Microsoft JhengHei",sans-serif}
+main{min-height:100%;display:grid;place-items:center;padding:24px}
+article{max-width:440px}h1{font-size:1.45rem;margin:12px 0 6px}p{color:#625972;margin:0}svg{color:#6347a2}
+iframe{background:#fff;position:fixed;inset:0;border:0;width:100%;height:100%;display:block}
+button{font:inherit;margin-top:20px;padding:8px 18px;border-radius:9px;border:0;color:#fff;background:#62449f;cursor:pointer}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="wait"><article aria-live="polite">
+<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 1 1 10 0v3M12 15v2"/>
+</svg>
+<h1>需要完整的分享連結</h1>
+<p>請直接開啟分享者傳來的網址，並保留 # 後面的全部字元。</p>
+<noscript>請在支援 JavaScript 的瀏覽器開啟。</noscript><button id="retry" type="button" hidden>再試一次</button>
+</article></main>
+<script>
+'use strict';
+const box=document.getElementById('wait'), title=box.querySelector('h1'), info=box.querySelector('p'), retry=box.querySelector('button');
+retry.onclick=()=>location.reload();
+window.addEventListener('hashchange',()=>location.reload());
+async function openShare() {
+  const match=/^#([a-f0-9]{20,64})-([a-f0-9]{64})$/i.exec(location.hash);
+  if(!match)return;
+  if(!window.isSecureContext || !globalThis.crypto?.subtle){
+    title.textContent='請使用支援安全連線的瀏覽器';
+    info.textContent='請使用最新版的 Chrome、Safari 或 Edge 開啟原連結。';return;
+  }
+  const [_,id,keyString]=match;
+  title.textContent='正在開啟分享內容';
+  info.textContent='瀏覽器正在解密，請稍候。';
+  let encoded;
+  const cancel=new AbortController(), timer=setTimeout(()=>cancel.abort(),25000);
+  try{
+    const url='https://gist.githubusercontent.com/ccchang610/'+id+'/raw/data.txt';
+    const response=await fetch(url,{referrerPolicy:'no-referrer',credentials:'omit',cache:'no-store',signal:cancel.signal});
+    if(!response.ok)throw Error('Unavailable');
+    encoded=(await response.text()).trim();
+  }catch{
+    title.textContent='暫時無法讀取內容';
+    info.textContent='請確認網路連線與網址是否完整。如果問題持續，請向分享者確認連結是否仍有效。';retry.hidden=false;return;
+  }finally{clearTimeout(timer)}
+  try{
+    if(!encoded.startsWith('v1.'))throw Error();
+    const buf=Uint8Array.from(atob(encoded.slice(3)),c=>c.charCodeAt(0));
+    const key=await crypto.subtle.importKey('raw',new Uint8Array(keyString.match(/../g).map(h=>parseInt(h,16))),'AES-GCM',false,['decrypt']);
+    const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12),tagLength:128},key,buf.subarray(12));
+    const html=new TextDecoder('utf-8',{fatal:true}).decode(clear);
+    const frame=document.createElement('iframe');
+    frame.setAttribute('sandbox','allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox');
+    frame.setAttribute('referrerpolicy','no-referrer');
+    frame.title='分享內容';
+    frame.srcdoc=html;
+    document.body.append(frame);box.hidden=true;
+    document.title=html.match(/<title>([^<]{1,100})<\/title>/i)?.[1]||'分享內容';
+  }catch{
+    title.textContent='無法解密這份內容';
+    info.textContent='請向分享者取得原始連結，確認包含 # 後的所有字元。';
+  }
+}
+openShare();
+</script>
+</body>
+</html>
